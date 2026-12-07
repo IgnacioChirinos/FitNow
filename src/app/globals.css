@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+:root {
+  --canvas: #f6f7f9;
+  --surface: #ffffff;
+  --surface-subtle: #edf0f5;
+  --ink: #121826;
+  --ink-muted: #5c667a;
+  --line: #e2e6ee;
+  --cobalt: #2563eb;
+  --cobalt-soft: #eff4ff;
+  --teal: #0d9488;
+  --teal-soft: #ecfdf8;
+  --amber: #d97706;
+  --amber-soft: #fffbeb;
+  --coral: #dc2626;
+  --coral-soft: #fef2f2;
+}
+
+@layer base {
+  html {
+    background-color: var(--canvas);
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: max(12px, env(safe-area-inset-top, 0px));
+}
+
+.safe-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+}
+
+/* Smooth sheet entry only when user triggers it */
+@keyframes sheet-up {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up {
+    animation: none;
+  }
+}

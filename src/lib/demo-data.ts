@@ -1,0 +1,155 @@
+import type { AppBootstrapData } from "@/types/domain";
+import { addDays, todayIso } from "./date";
+
+export function buildDemoBootstrap(): AppBootstrapData {
+  const today = todayIso();
+  const start = addDays(today, -18);
+  const target = addDays(today, 45);
+
+  return {
+    mode: "demo",
+    userEmail: "demo@fitnow.local",
+    garminConfiguredByEnv: Boolean(process.env.GARMIN_PERSONAL_API_KEY?.trim()),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    profile: {
+      display_name: "Ignacio",
+      daily_kcal_target: 1800,
+      daily_protein_g: 155,
+      daily_carbs_g: 165,
+      daily_fat_g: 55,
+      daily_deficit_target: 500,
+      dietary_notes:
+        "Comida práctica en casa y opciones rápidas fuera. Alta proteína, sin bebidas azucaradas.",
+      has_garmin_key: Boolean(process.env.GARMIN_PERSONAL_API_KEY?.trim()),
+    },
+    goals: [
+      {
+        id: "demo-goal-1",
+        title: "Definición Q1",
+        start_date: start,
+        target_date: target,
+        start_weight_kg: 76.4,
+        target_weight_kg: 71.5,
+        start_body_fat_pct: 22.8,
+        target_body_fat_pct: 18.0,
+        is_active: true,
+      },
+    ],
+    meals: [
+      {
+        id: "demo-meal-1",
+        date: today,
+        slot: "desayuno",
+        name: "Bowl de yogurt griego, proteína y avena",
+        items: [
+          { name: "Yogurt griego natural", portion: "200 g", kcal: 140, protein_g: 20, carbs_g: 8, fat_g: 2 },
+          { name: "Proteína whey", portion: "1 scoop", kcal: 120, protein_g: 24, carbs_g: 3, fat_g: 1.5 },
+          { name: "Avena en hojuelas", portion: "40 g", kcal: 150, protein_g: 5, carbs_g: 27, fat_g: 2.5 },
+          { name: "Manzana picada", portion: "1/2 unidad", kcal: 48, protein_g: 0.2, carbs_g: 12, fat_g: 0 },
+        ],
+        kcal: 458,
+        protein_g: 49.2,
+        carbs_g: 50,
+        fat_g: 6,
+        source: "ai_plan",
+        status: "consumed",
+      },
+      {
+        id: "demo-meal-2",
+        date: today,
+        slot: "almuerzo",
+        name: "Pechuga a la plancha con camote y ensalada",
+        items: [
+          { name: "Pechuga de pollo cocida", portion: "210 g", kcal: 345, protein_g: 65, carbs_g: 0, fat_g: 7.5 },
+          { name: "Camote al horno", portion: "150 g", kcal: 135, protein_g: 2.5, carbs_g: 31, fat_g: 0.2 },
+          { name: "Ensalada fresca con aceite de oliva", portion: "1 bowl + 1 cdta", kcal: 70, protein_g: 2, carbs_g: 6, fat_g: 4.5 },
+        ],
+        kcal: 550,
+        protein_g: 69.5,
+        carbs_g: 37,
+        fat_g: 12.2,
+        source: "photo",
+        status: "consumed",
+      },
+      {
+        id: "demo-meal-3",
+        date: today,
+        slot: "cena",
+        name: "Omelette de espinaca y queso fresco con tostada",
+        items: [
+          { name: "Huevos + claras", portion: "2 huevos + 2 claras", kcal: 175, protein_g: 19, carbs_g: 1, fat_g: 10 },
+          { name: "Queso fresco light", portion: "40 g", kcal: 75, protein_g: 8, carbs_g: 2, fat_g: 4 },
+          { name: "Pan integral", portion: "1 tajada", kcal: 95, protein_g: 4, carbs_g: 17, fat_g: 1.5 },
+        ],
+        kcal: 345,
+        protein_g: 31,
+        carbs_g: 20,
+        fat_g: 15.5,
+        source: "ai_plan",
+        status: "planned",
+      },
+    ],
+    bodyMetrics: [
+      { id: "dm-1", date: addDays(today, -18), weight_kg: 76.4, body_fat_pct: 22.8 },
+      { id: "dm-2", date: addDays(today, -14), weight_kg: 75.9, body_fat_pct: 22.4 },
+      { id: "dm-3", date: addDays(today, -10), weight_kg: 75.5, body_fat_pct: 22.0 },
+      { id: "dm-4", date: addDays(today, -7), weight_kg: 75.1, body_fat_pct: 21.8 },
+      { id: "dm-5", date: addDays(today, -4), weight_kg: 74.8, body_fat_pct: 21.5 },
+      { id: "dm-6", date: addDays(today, -2), weight_kg: 74.6, body_fat_pct: 21.3 },
+      { id: "dm-7", date: today, weight_kg: 74.3, body_fat_pct: 21.1 },
+    ],
+    dailyEnergy: [
+      {
+        id: "de-1",
+        date: addDays(today, -2),
+        total_kcal: 2410,
+        resting_kcal: 1740,
+        active_kcal: 670,
+        steps: 9820,
+        source: "garmin",
+      },
+      {
+        id: "de-2",
+        date: addDays(today, -1),
+        total_kcal: 2280,
+        resting_kcal: 1735,
+        active_kcal: 545,
+        steps: 8410,
+        source: "garmin",
+      },
+      {
+        id: "de-3",
+        date: today,
+        total_kcal: 2460,
+        resting_kcal: 1730,
+        active_kcal: 730,
+        steps: 10240,
+        source: "garmin",
+      },
+    ],
+    workouts: [
+      {
+        id: "dw-1",
+        date: addDays(today, -2),
+        title: "Fuerza tren superior",
+        activity_type: "strength_training",
+        duration_min: 52,
+        calories_kcal: 365,
+        avg_hr: 124,
+        distance_km: null,
+        source: "garmin",
+      },
+      {
+        id: "dw-2",
+        date: today,
+        title: "Carrera ritmo moderado",
+        activity_type: "running",
+        duration_min: 38,
+        calories_kcal: 440,
+        avg_hr: 152,
+        distance_km: 6.4,
+        source: "garmin",
+      },
+    ],
+  };
+}
