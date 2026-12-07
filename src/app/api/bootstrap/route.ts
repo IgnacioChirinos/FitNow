@@ -25,9 +25,9 @@ export async function GET() {
 
   const { supabase, user } = auth.ctx;
   const today = todayIso();
-  const mealsFrom = addDays(today, -45);
-  const metricsFrom = addDays(today, -180);
-  const energyFrom = addDays(today, -30);
+  const mealsFrom = addDays(today, -365);
+  const metricsFrom = addDays(today, -730);
+  const energyFrom = addDays(today, -365);
 
   const [profileRes, goalsRes, mealsRes, metricsRes, energyRes, workoutsRes] = await Promise.all([
     supabase

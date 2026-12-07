@@ -5,7 +5,11 @@ import { decryptSecret } from "@/lib/crypto";
 import { fetchGarminData } from "@/lib/garmin/client";
 
 const syncSchema = z.object({
-  days: z.number().min(1).max(14).default(7),
+  days: z.number().min(1).max(30).default(14),
+  endDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 
 export async function POST(request: Request) {
@@ -14,7 +18,8 @@ export async function POST(request: Request) {
 
   const json = await request.json().catch(() => ({}));
   const parsed = syncSchema.safeParse(json);
-  const days = parsed.success ? parsed.data.days : 7;
+  const days = parsed.success ? parsed.data.days : 14;
+  const endDate = parsed.success ? parsed.data.endDate : undefined;
 
   let garminKey = process.env.GARMIN_PERSONAL_API_KEY?.trim() || "";
 
@@ -44,7 +49,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { dailyEnergy, workouts, warnings } = await fetchGarminData(garminKey, days);
+    const { dailyEnergy, workouts, warnings } = await fetchGarminData(garminKey, days, endDate);
 
     if (auth.ctx.mode === "demo") {
       return NextResponse.json({

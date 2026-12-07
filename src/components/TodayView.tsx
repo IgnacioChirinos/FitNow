@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  BarChart3,
+  Calendar,
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Flame,
   RefreshCw,
@@ -14,7 +18,14 @@ import {
 } from "lucide-react";
 import type { DailyEnergy, MealEntry, MealSlot, UserProfile, WorkoutEntry } from "@/types/domain";
 import { MEAL_SLOTS } from "@/types/domain";
-import { addDays, formatShortDate, getDayLabel, todayIso } from "@/lib/date";
+import {
+  addDays,
+  formatMonthYear,
+  formatShortDate,
+  getDayLabel,
+  startOfWeekIso,
+  todayIso,
+} from "@/lib/date";
 import { computeDailyMacros } from "@/lib/metrics";
 
 interface TodayViewProps {
@@ -31,6 +42,7 @@ interface TodayViewProps {
   onDeleteMeal: (id: string) => void;
   onOpenLogger: (tab: "photo" | "text" | "manual") => void;
   onGoToCoach: () => void;
+  onGoToAnalytics: () => void;
   onSaveManualBurn: (date: string, totalKcal: number) => Promise<void>;
 }
 
@@ -65,9 +77,11 @@ export function TodayView({
   onDeleteMeal,
   onOpenLogger,
   onGoToCoach,
+  onGoToAnalytics,
   onSaveManualBurn,
 }: TodayViewProps) {
   const today = todayIso();
+  const datePickerRef = useRef<HTMLInputElement>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingBurn, setEditingBurn] = useState(false);
   const [burnInput, setBurnInput] = useState("");
@@ -80,8 +94,9 @@ export function TodayView({
   const macros = computeDailyMacros(meals, selectedDate);
   const dayWorkouts = workouts.filter((w) => w.date === selectedDate);
 
-  // Build 7-day strip ending at today (or centered around selectedDate if further back)
-  const stripDates = Array.from({ length: 7 }, (_, idx) => addDays(today, idx - 6));
+  // Build Monday–Sunday strip for the week of selectedDate so user can browse any week freely
+  const weekStart = startOfWeekIso(selectedDate);
+  const stripDates = Array.from({ length: 7 }, (_, idx) => addDays(weekStart, idx));
 
   const targetKcal = profile.daily_kcal_target;
   const remainingKcal = targetKcal - macros.kcal;
@@ -113,11 +128,81 @@ export function TodayView({
     <div className="pb-28">
       {/* Top full-bleed white instrument band */}
       <section className="bg-white border-b border-[#E2E6EE] px-5 pt-3 pb-6">
+        {/* Free date & week navigator */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onSelectDate(addDays(selectedDate, -7))}
+              aria-label="Semana anterior"
+              className="p-1.5 rounded-lg text-[#5C667A] hover:text-[#121826] hover:bg-[#F6F7F9]"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const input = datePickerRef.current;
+                if (!input) return;
+                if ("showPicker" in input && typeof input.showPicker === "function") {
+                  input.showPicker();
+                } else {
+                  input.focus();
+                  input.click();
+                }
+              }}
+              className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-[#F6F7F9] text-[13px] font-bold text-[#121826] capitalize"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span>{formatMonthYear(selectedDate)}</span>
+              <input
+                ref={datePickerRef}
+                type="date"
+                aria-label="Elegir fecha"
+                value={selectedDate}
+                onChange={(e) => {
+                  if (e.target.value) onSelectDate(e.target.value);
+                }}
+                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectDate(addDays(selectedDate, 7))}
+              aria-label="Semana siguiente"
+              className="p-1.5 rounded-lg text-[#5C667A] hover:text-[#121826] hover:bg-[#F6F7F9]"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {selectedDate !== today && (
+              <button
+                type="button"
+                onClick={() => onSelectDate(today)}
+                className="px-2.5 py-1 rounded-full bg-[#EFF4FF] text-[#2563EB] text-[12px] font-semibold"
+              >
+                Ir a hoy
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onGoToAnalytics}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F6F7F9] border border-[#E2E6EE] text-[#121826] text-[12px] font-semibold hover:border-[#2563EB]"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-[#2563EB]" />
+              Promedios
+            </button>
+          </div>
+        </div>
+
         {/* 7-day compact selector */}
         <div className="grid grid-cols-7 gap-1.5 mb-5">
           {stripDates.map((d) => {
             const { weekday, day } = getDayLabel(d);
             const active = d === selectedDate;
+            const isToday = d === today;
             const hasMeals = meals.some((m) => m.date === d && m.status === "consumed");
             return (
               <button
@@ -127,7 +212,9 @@ export function TodayView({
                 className={`flex flex-col items-center py-2 rounded-xl transition-colors ${
                   active
                     ? "bg-[#121826] text-white"
-                    : "bg-transparent text-[#5C667A] hover:bg-[#F6F7F9]"
+                    : isToday
+                      ? "bg-[#EFF4FF] text-[#2563EB]"
+                      : "bg-transparent text-[#5C667A] hover:bg-[#F6F7F9]"
                 }`}
               >
                 <span className="text-[11px] font-medium capitalize">{weekday}</span>

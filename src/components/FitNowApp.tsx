@@ -35,12 +35,14 @@ export function FitNowApp() {
   const [data, setData] = useState<AppBootstrapData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("hoy");
+  const [progressSection, setProgressSection] = useState<"body" | "analytics">("body");
   const [selectedDate, setSelectedDate] = useState<string>(todayIso());
 
   const [loggerOpen, setLoggerOpen] = useState(false);
   const [loggerTab, setLoggerTab] = useState<"photo" | "text" | "manual">("photo");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [syncingGarmin, setSyncingGarmin] = useState(false);
+  const [garminWarnings, setGarminWarnings] = useState<string[]>([]);
   const [toast, setToast] = useState<{ text: string; tone?: "ok" | "err" } | null>(null);
 
   const showToast = useCallback((text: string, tone: "ok" | "err" = "ok") => {
@@ -302,13 +304,14 @@ export function FitNowApp() {
     }
   }
 
-  async function handleSyncGarmin() {
+  async function handleSyncGarmin(days = 14) {
     setSyncingGarmin(true);
+    setGarminWarnings([]);
     try {
       const res = await fetch("/api/garmin/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ days: 7 }),
+        body: JSON.stringify({ days, endDate: todayIso() }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -316,6 +319,8 @@ export function FitNowApp() {
       }
       const syncedEnergy = (json.syncedEnergy || []) as DailyEnergy[];
       const syncedWorkouts = (json.syncedWorkouts || []) as WorkoutEntry[];
+      const warnings = (json.warnings || []) as string[];
+      setGarminWarnings(warnings);
 
       setData((prev) => {
         if (!prev) return prev;
@@ -336,7 +341,7 @@ export function FitNowApp() {
         };
       });
       showToast(
-        `Garmin sincronizado: ${syncedEnergy.length} días y ${syncedWorkouts.length} sesiones.`
+        `Garmin sincronizado: ${syncedEnergy.length} días de gasto y ${syncedWorkouts.length} sesiones.`
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Error al sincronizar Garmin.", "err");
@@ -441,6 +446,10 @@ export function FitNowApp() {
                 setLoggerOpen(true);
               }}
               onGoToCoach={() => setTab("comidas")}
+              onGoToAnalytics={() => {
+                setProgressSection("analytics");
+                setTab("progreso");
+              }}
               onSaveManualBurn={handleSaveManualBurn}
             />
           )}
@@ -458,8 +467,18 @@ export function FitNowApp() {
 
           {tab === "progreso" && (
             <ProgressView
+              key={progressSection}
+              initialSection={progressSection}
+              profile={data.profile}
+              meals={data.meals}
               metrics={data.bodyMetrics}
               goals={data.goals}
+              dailyEnergy={data.dailyEnergy}
+              workouts={data.workouts}
+              onJumpToDate={(date) => {
+                setSelectedDate(date);
+                setTab("hoy");
+              }}
               onSaveMetric={handleSaveMetric}
               onDeleteMetric={handleDeleteMetric}
               onSaveGoal={handleSaveGoal}
@@ -473,6 +492,7 @@ export function FitNowApp() {
               workouts={data.workouts}
               canSyncGarmin={canSyncGarmin}
               syncingGarmin={syncingGarmin}
+              garminWarnings={garminWarnings}
               onSyncGarmin={handleSyncGarmin}
               onOpenSettings={() => setSettingsOpen(true)}
               onSaveManualBurn={handleSaveManualBurn}
@@ -534,7 +554,10 @@ export function FitNowApp() {
               active={tab === "progreso"}
               label="Progreso"
               icon={TrendingDown}
-              onClick={() => setTab("progreso")}
+              onClick={() => {
+                setProgressSection("body");
+                setTab("progreso");
+              }}
             />
             <NavButton
               active={tab === "entrenos"}

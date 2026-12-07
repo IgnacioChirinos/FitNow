@@ -22,6 +22,12 @@ export interface GarminWorkoutSync {
   distance_km: number | null;
 }
 
+interface FetchResult {
+  ok: boolean;
+  status: number;
+  data: unknown;
+}
+
 async function exchangePersonalApiKeyForToken(apiKey: string): Promise<string> {
   const res = await fetch(TOKEN_ENDPOINT, {
     method: "POST",
@@ -59,7 +65,7 @@ async function exchangePersonalApiKeyForToken(apiKey: string): Promise<string> {
   return raw;
 }
 
-async function fetchGarminJson(path: string, bearer: string): Promise<unknown | null> {
+async function fetchGarminJson(path: string, bearer: string): Promise<FetchResult> {
   const res = await fetch(`${GARMIN_BASE}${path}`, {
     method: "GET",
     headers: {
@@ -70,9 +76,14 @@ async function fetchGarminJson(path: string, bearer: string): Promise<unknown | 
   });
 
   if (!res.ok) {
-    return null;
+    return { ok: false, status: res.status, data: null };
   }
-  return res.json();
+  try {
+    const data = await res.json();
+    return { ok: true, status: res.status, data };
+  } catch {
+    return { ok: true, status: res.status, data: null };
+  }
 }
 
 function asNumber(v: unknown): number | null {
@@ -83,90 +94,276 @@ function asNumber(v: unknown): number | null {
   return null;
 }
 
+function extractRecords(payload: unknown): Array<{ record: Record<string, unknown>; keyDate?: string }> {
+  if (!payload) return [];
+
+  if (Array.isArray(payload)) {
+    return payload
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+      .map((record) => ({ record }));
+  }
+
+  if (typeof payload !== "object") return [];
+  const obj = payload as Record<string, unknown>;
+
+  // Check common wrapper arrays (e.g. { dailySummaries: [...] }, { data: [...] }, { items: [...] })
+  const wrapperKeys = [
+    "dailySummaries",
+    "userSummaries",
+    "summaries",
+    "data",
+    "items",
+    "values",
+    "results",
+    "wellnessSummaries",
+  ];
+  for (const key of wrapperKeys) {
+    if (Array.isArray(obj[key])) {
+      return (obj[key] as unknown[])
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+        .map((record) => ({ record }));
+    }
+  }
+
+  // Check if any property is an array of summary objects
+  for (const val of Object.values(obj)) {
+    if (Array.isArray(val) && val.length > 0 && typeof val[0] === "object" && val[0] !== null) {
+      return (val as unknown[])
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+        .map((record) => ({ record }));
+    }
+  }
+
+  // Check if object is a date-keyed map like { "2026-12-06": { ... } }
+  const dateEntries = Object.entries(obj).filter(
+    ([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object"
+  );
+  if (dateEntries.length > 0) {
+    return dateEntries.map(([k, v]) => ({
+      record: v as Record<string, unknown>,
+      keyDate: k,
+    }));
+  }
+
+  // Otherwise treat the object itself as a single daily summary record
+  return [{ record: obj }];
+}
+
 function parseDailySummaryRecord(
-  rec: Record<string, unknown>,
+  rawRec: Record<string, unknown>,
   fallbackDate: string
 ): GarminDailyEnergySync | null {
-  const dateRaw =
-    (typeof rec.calendarDate === "string" && rec.calendarDate.slice(0, 10)) || fallbackDate;
+  // Some Garmin v2 responses nest metrics inside summary / dailySummary / allDaySummary
+  const nested =
+    (rawRec.dailySummary && typeof rawRec.dailySummary === "object"
+      ? (rawRec.dailySummary as Record<string, unknown>)
+      : null) ||
+    (rawRec.summary && typeof rawRec.summary === "object"
+      ? (rawRec.summary as Record<string, unknown>)
+      : null) ||
+    (rawRec.allDaySummary && typeof rawRec.allDaySummary === "object"
+      ? (rawRec.allDaySummary as Record<string, unknown>)
+      : null);
 
-  const resting = asNumber(rec.bmrKilocalories ?? rec.restingKilocalories);
-  const active = asNumber(rec.activeKilocalories);
-  const totalRaw = asNumber(rec.totalKilocalories);
+  const rec = nested ? { ...rawRec, ...nested } : rawRec;
+
+  const dateCandidate =
+    (typeof rec.calendarDate === "string" && rec.calendarDate.slice(0, 10)) ||
+    (typeof rec.date === "string" && rec.date.slice(0, 10)) ||
+    (typeof rec.summaryDate === "string" && rec.summaryDate.slice(0, 10)) ||
+    (typeof rec.startDate === "string" && rec.startDate.slice(0, 10)) ||
+    fallbackDate;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateCandidate)) return null;
+
+  const resting = asNumber(
+    rec.bmrKilocalories ??
+      rec.restingKilocalories ??
+      rec.bmrCalories ??
+      rec.restingCalories
+  );
+  const active = asNumber(
+    rec.activeKilocalories ??
+      rec.wellnessActiveKilocalories ??
+      rec.activeCalories ??
+      rec.burnedKilocalories
+  );
+  const totalRaw = asNumber(
+    rec.totalKilocalories ??
+      rec.wellnessKilocalories ??
+      rec.totalCalories ??
+      rec.calories
+  );
+
+  const computedSum =
+    resting !== null || active !== null ? (resting ?? 0) + (active ?? 0) : null;
   const total =
-    totalRaw ?? (resting !== null || active !== null ? (resting ?? 0) + (active ?? 0) : null);
+    totalRaw !== null && totalRaw > 0
+      ? totalRaw
+      : computedSum !== null && computedSum > 0
+        ? computedSum
+        : null;
 
-  if (total === null || total <= 0) return null;
+  if (total === null) return null;
+
+  const steps = asNumber(rec.totalSteps ?? rec.steps);
 
   return {
-    date: dateRaw,
+    date: dateCandidate,
     total_kcal: Math.round(total),
     resting_kcal: resting !== null ? Math.round(resting) : null,
     active_kcal: active !== null ? Math.round(active) : null,
-    steps: asNumber(rec.totalSteps) !== null ? Math.round(asNumber(rec.totalSteps)!) : null,
+    steps: steps !== null ? Math.round(steps) : null,
   };
 }
 
-export async function fetchGarminData(apiKey: string, days = 7): Promise<{
+async function resolveDisplayName(bearer: string): Promise<string | null> {
+  const candidates = [
+    "/userprofile-service/socialProfile",
+    "/userprofile-service/userprofile/personal-information",
+  ];
+  for (const path of candidates) {
+    const res = await fetchGarminJson(path, bearer);
+    if (res.ok && res.data && typeof res.data === "object") {
+      const d = res.data as Record<string, unknown>;
+      const name =
+        (typeof d.displayName === "string" && d.displayName.trim()) ||
+        (typeof d.userName === "string" && d.userName.trim());
+      if (name) return name;
+    }
+  }
+  return null;
+}
+
+export async function fetchGarminData(
+  apiKey: string,
+  days = 14,
+  endDateOverride?: string
+): Promise<{
   dailyEnergy: GarminDailyEnergySync[];
   workouts: GarminWorkoutSync[];
   warnings: string[];
 }> {
-  const clampedDays = Math.min(Math.max(days, 1), 14);
+  const clampedDays = Math.min(Math.max(days, 1), 30);
   const bearer = await exchangePersonalApiKeyForToken(apiKey);
-  const endDate = todayIso();
+  const endDate =
+    endDateOverride && /^\d{4}-\d{2}-\d{2}$/.test(endDateOverride)
+      ? endDateOverride
+      : todayIso();
   const startDate = addDays(endDate, -(clampedDays - 1));
   const warnings: string[] = [];
+  const diagnostics: string[] = [];
 
-  // 1. Daily summaries (try v2 range first, then per-day fallback)
-  const dailyEnergy: GarminDailyEnergySync[] = [];
-  const v2Range = await fetchGarminJson(
+  const energyByDate = new Map<string, GarminDailyEnergySync>();
+
+  // Strategy 1: v2 range endpoint
+  const v2Res = await fetchGarminJson(
     `/usersummary-service/v2/dailysummaries?startDate=${startDate}&endDate=${endDate}`,
     bearer
   );
-
-  if (Array.isArray(v2Range) && v2Range.length > 0) {
-    for (const item of v2Range) {
-      if (item && typeof item === "object") {
-        const parsed = parseDailySummaryRecord(item as Record<string, unknown>, endDate);
-        if (parsed) dailyEnergy.push(parsed);
-      }
+  if (v2Res.ok && v2Res.data) {
+    const items = extractRecords(v2Res.data);
+    for (const { record, keyDate } of items) {
+      const parsed = parseDailySummaryRecord(record, keyDate || endDate);
+      if (parsed) energyByDate.set(parsed.date, parsed);
+    }
+    if (energyByDate.size === 0 && typeof v2Res.data === "object") {
+      const keys = Object.keys(v2Res.data as Record<string, unknown>).slice(0, 6);
+      diagnostics.push(`v2/dailysummaries 200 sin calorías (claves: ${keys.join(", ") || "vacío"})`);
     }
   } else {
-    // Fallback to single-day endpoint for recent days
+    diagnostics.push(`v2/dailysummaries HTTP ${v2Res.status}`);
+  }
+
+  // Strategy 2: Per-day usersummary endpoint (direct query param)
+  if (energyByDate.size === 0) {
     const dates = Array.from({ length: clampedDays }, (_, i) => addDays(endDate, -i));
+    let firstStatus = 0;
+    let sampleKeys = "";
+
     const results = await Promise.all(
       dates.map(async (d) => {
-        const payload = await fetchGarminJson(
+        const res = await fetchGarminJson(
           `/usersummary-service/usersummary/daily?calendarDate=${d}`,
           bearer
         );
-        if (payload && typeof payload === "object") {
-          return parseDailySummaryRecord(payload as Record<string, unknown>, d);
+        if (!firstStatus) firstStatus = res.status;
+        if (res.ok && res.data && typeof res.data === "object") {
+          const items = extractRecords(res.data);
+          if (!sampleKeys && items[0]) {
+            sampleKeys = Object.keys(items[0].record).slice(0, 6).join(", ");
+          }
+          for (const { record, keyDate } of items) {
+            const parsed = parseDailySummaryRecord(record, keyDate || d);
+            if (parsed) return parsed;
+          }
         }
         return null;
       })
     );
     for (const r of results) {
-      if (r) dailyEnergy.push(r);
+      if (r) energyByDate.set(r.date, r);
+    }
+    if (energyByDate.size === 0) {
+      diagnostics.push(
+        `usersummary/daily HTTP ${firstStatus}${sampleKeys ? ` (claves: ${sampleKeys})` : ""}`
+      );
     }
   }
 
-  if (dailyEnergy.length === 0) {
-    warnings.push(
-      "No se encontraron resúmenes diarios de calorías en Garmin para los últimos días."
-    );
+  // Strategy 3: Legacy displayName path if profile endpoint is available
+  if (energyByDate.size === 0) {
+    const displayName = await resolveDisplayName(bearer);
+    if (displayName) {
+      const dates = Array.from({ length: Math.min(clampedDays, 14) }, (_, i) =>
+        addDays(endDate, -i)
+      );
+      const results = await Promise.all(
+        dates.map(async (d) => {
+          const res = await fetchGarminJson(
+            `/usersummary-service/usersummary/daily/${encodeURIComponent(displayName)}?calendarDate=${d}`,
+            bearer
+          );
+          if (res.ok && res.data) {
+            for (const { record, keyDate } of extractRecords(res.data)) {
+              const parsed = parseDailySummaryRecord(record, keyDate || d);
+              if (parsed) return parsed;
+            }
+          }
+          return null;
+        })
+      );
+      for (const r of results) {
+        if (r) energyByDate.set(r.date, r);
+      }
+    }
   }
 
-  // 2. Activities / Workouts
+  // Strategy 4: Wellness activity summary range fallback
+  if (energyByDate.size === 0) {
+    const wellnessRes = await fetchGarminJson(
+      `/wellnessactivity-service/activity/summary/range/${startDate}/${endDate}`,
+      bearer
+    );
+    if (wellnessRes.ok && wellnessRes.data) {
+      for (const { record, keyDate } of extractRecords(wellnessRes.data)) {
+        const parsed = parseDailySummaryRecord(record, keyDate || endDate);
+        if (parsed) energyByDate.set(parsed.date, parsed);
+      }
+    } else {
+      diagnostics.push(`wellnessactivity HTTP ${wellnessRes.status}`);
+    }
+  }
+
+  // Activities / Workouts
   const workouts: GarminWorkoutSync[] = [];
-  const activitiesPayload = await fetchGarminJson(
-    `/activitylist-service/activities/search/activities?startDate=${startDate}&endDate=${endDate}&limit=25`,
+  const activitiesRes = await fetchGarminJson(
+    `/activitylist-service/activities/search/activities?startDate=${startDate}&endDate=${endDate}&limit=40`,
     bearer
   );
 
-  if (Array.isArray(activitiesPayload)) {
-    for (const raw of activitiesPayload) {
+  if (activitiesRes.ok && Array.isArray(activitiesRes.data)) {
+    for (const raw of activitiesRes.data) {
       if (!raw || typeof raw !== "object") continue;
       const act = raw as Record<string, unknown>;
       const id = act.activityId !== undefined ? String(act.activityId) : null;
@@ -208,7 +405,19 @@ export async function fetchGarminData(apiKey: string, days = 7): Promise<{
       });
     }
   } else {
-    warnings.push("No se pudieron listar actividades de Garmin en este intento.");
+    warnings.push(
+      `No se pudieron listar actividades de Garmin (HTTP ${activitiesRes.status}).`
+    );
+  }
+
+  const dailyEnergy = Array.from(energyByDate.values()).sort((a, b) =>
+    a.date.localeCompare(b.date)
+  );
+
+  if (dailyEnergy.length === 0) {
+    warnings.push(
+      `Garmin no devolvió calorías diarias (${diagnostics.join(" · ")}). Verifica en Garmin Connect Web que tu Personal API Key tenga permisos de datos diarios/bienestar.`
+    );
   }
 
   return { dailyEnergy, workouts, warnings };

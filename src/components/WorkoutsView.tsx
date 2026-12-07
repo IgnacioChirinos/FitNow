@@ -21,7 +21,8 @@ interface WorkoutsViewProps {
   workouts: WorkoutEntry[];
   canSyncGarmin: boolean;
   syncingGarmin: boolean;
-  onSyncGarmin: () => void;
+  garminWarnings: string[];
+  onSyncGarmin: (days?: number) => void;
   onOpenSettings: () => void;
   onSaveManualBurn: (date: string, totalKcal: number) => Promise<void>;
   onAddManualWorkout: (payload: {
@@ -49,6 +50,7 @@ export function WorkoutsView({
   workouts,
   canSyncGarmin,
   syncingGarmin,
+  garminWarnings,
   onSyncGarmin,
   onOpenSettings,
   onSaveManualBurn,
@@ -144,7 +146,7 @@ export function WorkoutsView({
             <button
               type="button"
               disabled={syncingGarmin}
-              onClick={onSyncGarmin}
+              onClick={() => onSyncGarmin(14)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-[13px] font-semibold hover:bg-[#1D4ED8] disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingGarmin ? "animate-spin" : ""}`} />
@@ -181,6 +183,14 @@ export function WorkoutsView({
                 {latestEnergy.steps !== null ? latestEnergy.steps.toLocaleString("es-PE") : "—"}
               </p>
             </div>
+          </div>
+        )}
+
+        {garminWarnings.length > 0 && (
+          <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-[12px] text-amber-200 space-y-1">
+            {garminWarnings.map((w, idx) => (
+              <p key={idx}>{w}</p>
+            ))}
           </div>
         )}
       </section>

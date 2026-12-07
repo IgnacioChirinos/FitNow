@@ -81,3 +81,31 @@ export function getDayLabel(iso: string): { weekday: string; day: number } {
   const d = parseIsoDate(iso);
   return { weekday: DAYS_ES[d.getDay()], day: d.getDate() };
 }
+
+/** Returns Monday (YYYY-MM-DD) of the ISO week containing `iso`. */
+export function startOfWeekIso(iso: string): string {
+  const d = parseIsoDate(iso);
+  const dow = d.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diffToMon = dow === 0 ? -6 : 1 - dow;
+  d.setDate(d.getDate() + diffToMon);
+  return toIsoDate(d);
+}
+
+export function getMonthBounds(year: number, monthIndex0: number): {
+  start: string;
+  end: string;
+  label: string;
+} {
+  const start = toIsoDate(new Date(year, monthIndex0, 1));
+  const end = toIsoDate(new Date(year, monthIndex0 + 1, 0));
+  return {
+    start,
+    end,
+    label: `${MONTHS_FULL_ES[monthIndex0]} ${year}`,
+  };
+}
+
+export function getMonthShortName(monthIndex0: number): string {
+  return MONTHS_ES[monthIndex0] ?? "";
+}
+

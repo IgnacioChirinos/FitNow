@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { Calendar, Plus, Scale, Target, Trash2, TrendingDown } from "lucide-react";
-import type { BodyMetric, Goal } from "@/types/domain";
+import type {
+  BodyMetric,
+  DailyEnergy,
+  Goal,
+  MealEntry,
+  UserProfile,
+  WorkoutEntry,
+} from "@/types/domain";
 import {
   diffDays,
   formatDayMonth,
@@ -11,10 +18,17 @@ import {
   todayIso,
 } from "@/lib/date";
 import { computeGoalPace } from "@/lib/metrics";
+import { AnalyticsView } from "./AnalyticsView";
 
 interface ProgressViewProps {
+  initialSection?: "body" | "analytics";
+  profile: UserProfile;
+  meals: MealEntry[];
   metrics: BodyMetric[];
   goals: Goal[];
+  dailyEnergy: DailyEnergy[];
+  workouts: WorkoutEntry[];
+  onJumpToDate: (date: string) => void;
   onSaveMetric: (payload: {
     date: string;
     weight_kg: number;
@@ -48,13 +62,20 @@ const MONTHS_ES = [
 ];
 
 export function ProgressView({
+  initialSection = "body",
+  profile,
+  meals,
   metrics,
   goals,
+  dailyEnergy,
+  workouts,
+  onJumpToDate,
   onSaveMetric,
   onDeleteMetric,
   onSaveGoal,
 }: ProgressViewProps) {
   const today = todayIso();
+  const [section, setSection] = useState<"body" | "analytics">(initialSection);
   const activeGoal = useMemo(
     () => goals.find((g) => g.is_active) ?? goals[0] ?? null,
     [goals]
@@ -163,8 +184,41 @@ export function ProgressView({
 
   return (
     <div className="px-5 pt-4 pb-28 space-y-5">
-      {/* Header & Goal summary */}
-      <div className="flex items-start justify-between gap-2">
+      {/* Top section switch: Peso y metas vs Promedios */}
+      <div className="grid grid-cols-2 gap-1 p-1 bg-[#E5E9F0] rounded-xl text-[13px] font-semibold">
+        <button
+          type="button"
+          onClick={() => setSection("body")}
+          className={`py-2 rounded-lg transition-colors ${
+            section === "body" ? "bg-white text-[#121826] shadow-xs" : "text-[#5C667A]"
+          }`}
+        >
+          Peso y metas
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection("analytics")}
+          className={`py-2 rounded-lg transition-colors ${
+            section === "analytics" ? "bg-white text-[#121826] shadow-xs" : "text-[#5C667A]"
+          }`}
+        >
+          Promedios
+        </button>
+      </div>
+
+      {section === "analytics" ? (
+        <AnalyticsView
+          profile={profile}
+          meals={meals}
+          bodyMetrics={metrics}
+          dailyEnergy={dailyEnergy}
+          workouts={workouts}
+          onJumpToDate={onJumpToDate}
+        />
+      ) : (
+        <>
+          {/* Header & Goal summary */}
+          <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-[22px] font-bold tracking-tight text-[#121826]">
             Progreso corporal
@@ -469,6 +523,8 @@ export function ProgressView({
               ))}
           </div>
         </section>
+      )}
+        </>
       )}
     </div>
   );
